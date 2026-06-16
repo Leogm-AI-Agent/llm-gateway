@@ -1,0 +1,23 @@
+[project]
+name = "llm-gateway"
+version = "0.1.0"
+description = "Provider-agnostic LLM gateway: purpose-based routing, fallback chains, structured output."
+requires-python = ">=3.11"
+dependencies = [
+    "openai>=1.35.3",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.0",
+    "pyyaml>=6.0.2",
+    "tenacity>=8.2.3",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
