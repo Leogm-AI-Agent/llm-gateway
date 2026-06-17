@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 from llm_gateway.config import GatewaySettings, ModelSpec, PurposeRoute
 from llm_gateway.exceptions import GatewayCallError
+from llm_gateway.notifications import _noop_sink
 from llm_gateway.service import Gateway
 
 
@@ -13,6 +14,7 @@ class Answer(BaseModel):
 
 def make_settings(**overrides) -> GatewaySettings:
     defaults = dict(
+        redis_url="redis://localhost:6379/0",
         models={"a": ModelSpec(adapter="fake", model="model-a", api_key_env="FAKE_KEY_A")},
         routing={"general": PurposeRoute(primary="a")},
         retry_attempts=1,
@@ -22,10 +24,14 @@ def make_settings(**overrides) -> GatewaySettings:
     return GatewaySettings(**defaults)
 
 
+def make_gateway(settings, rate_limiter, quota_tracker) -> Gateway:
+    return Gateway(settings, "general", rate_limiter, quota_tracker, _noop_sink)
+
+
 @pytest.mark.asyncio
-async def test_complete_returns_text(fake_adapter):
+async def test_complete_returns_text(fake_adapter, rate_limiter, quota_tracker):
     fake_adapter.behaviors = {"model-a": "hello world"}
-    gateway = Gateway(make_settings(), "general")
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     text = await gateway.complete("system", "user")
 
@@ -33,7 +39,7 @@ async def test_complete_returns_text(fake_adapter):
 
 
 @pytest.mark.asyncio
-async def test_complete_with_usage_returns_model_key_and_tokens(fake_adapter):
+async def test_complete_with_usage_returns_model_key_and_tokens(rate_limiter, quota_tracker):
     class UsageAdapter:
         def __init__(self, model, api_key, api_base, max_tokens):
             pass
@@ -42,9 +48,8 @@ async def test_complete_with_usage_returns_model_key_and_tokens(fake_adapter):
             return "hello world", 42
 
     from llm_gateway.adapters import ADAPTERS
-
     ADAPTERS["fake"] = UsageAdapter
-    gateway = Gateway(make_settings(), "general")
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     result = await gateway.complete_with_usage("system", "user")
 
@@ -54,7 +59,7 @@ async def test_complete_with_usage_returns_model_key_and_tokens(fake_adapter):
 
 
 @pytest.mark.asyncio
-async def test_complete_appends_output_language(fake_adapter):
+async def test_complete_appends_output_language(rate_limiter, quota_tracker):
     captured = {}
 
     class CapturingAdapter:
@@ -66,9 +71,8 @@ async def test_complete_appends_output_language(fake_adapter):
             return "ok", None
 
     from llm_gateway.adapters import ADAPTERS
-
     ADAPTERS["fake"] = CapturingAdapter
-    gateway = Gateway(make_settings(), "general")
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     await gateway.complete("system", "translate this", output_language="zh")
 
@@ -76,9 +80,9 @@ async def test_complete_appends_output_language(fake_adapter):
 
 
 @pytest.mark.asyncio
-async def test_complete_structured_parses_plain_json(fake_adapter):
+async def test_complete_structured_parses_plain_json(fake_adapter, rate_limiter, quota_tracker):
     fake_adapter.behaviors = {"model-a": '{"value": 1, "label": "ok"}'}
-    gateway = Gateway(make_settings(), "general")
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     result = await gateway.complete_structured("system", "user", schema=Answer)
 
@@ -86,9 +90,9 @@ async def test_complete_structured_parses_plain_json(fake_adapter):
 
 
 @pytest.mark.asyncio
-async def test_complete_structured_parses_fenced_json(fake_adapter):
+async def test_complete_structured_parses_fenced_json(fake_adapter, rate_limiter, quota_tracker):
     fake_adapter.behaviors = {"model-a": '```json\n{"value": 2, "label": "fenced"}\n```'}
-    gateway = Gateway(make_settings(), "general")
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     result = await gateway.complete_structured("system", "user", schema=Answer)
 
@@ -96,7 +100,7 @@ async def test_complete_structured_parses_fenced_json(fake_adapter):
 
 
 @pytest.mark.asyncio
-async def test_complete_structured_retries_on_invalid_json_then_succeeds(fake_adapter):
+async def test_complete_structured_retries_on_invalid_json(rate_limiter, quota_tracker):
     responses = iter(["not json at all", '{"value": 3, "label": "second-try"}'])
 
     class SequencedAdapter:
@@ -107,9 +111,8 @@ async def test_complete_structured_retries_on_invalid_json_then_succeeds(fake_ad
             return next(responses), None
 
     from llm_gateway.adapters import ADAPTERS
-
     ADAPTERS["fake"] = SequencedAdapter
-    gateway = Gateway(make_settings(), "general")
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     result = await gateway.complete_structured("system", "user", schema=Answer, max_retries=1)
 
@@ -117,9 +120,9 @@ async def test_complete_structured_retries_on_invalid_json_then_succeeds(fake_ad
 
 
 @pytest.mark.asyncio
-async def test_complete_structured_exhausts_retries_raises(fake_adapter):
+async def test_complete_structured_exhausts_retries_raises(fake_adapter, rate_limiter, quota_tracker):
     fake_adapter.behaviors = {"model-a": "never valid json"}
-    gateway = Gateway(make_settings(), "general")
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     with pytest.raises(GatewayCallError) as exc_info:
         await gateway.complete_structured("system", "user", schema=Answer, max_retries=1)
@@ -128,9 +131,16 @@ async def test_complete_structured_exhausts_retries_raises(fake_adapter):
 
 
 @pytest.mark.asyncio
-async def test_complete_raises_gateway_call_error_when_all_fail(fake_adapter):
-    fake_adapter.behaviors = {"model-a": RuntimeError("down")}
-    gateway = Gateway(make_settings(), "general")
+async def test_complete_raises_when_all_models_fail(fake_adapter, rate_limiter, quota_tracker):
+    import openai
+    from unittest.mock import MagicMock
+    response = MagicMock()
+    response.status_code = 500
+    response.headers = {}
+    exc = openai.InternalServerError("down", response=response, body={})
+    exc.status_code = 500
+    fake_adapter.behaviors = {"model-a": exc}
+    gateway = make_gateway(make_settings(), rate_limiter, quota_tracker)
 
     with pytest.raises(GatewayCallError):
         await gateway.complete("system", "user")

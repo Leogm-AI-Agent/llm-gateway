@@ -1,6 +1,6 @@
 [project]
 name = "llm-gateway"
-version = "0.1.0"
+version = "0.2.0"
 description = "Provider-agnostic LLM gateway: purpose-based routing, fallback chains, structured output."
 requires-python = ">=3.11"
 dependencies = [
@@ -9,6 +9,14 @@ dependencies = [
     "pydantic-settings>=2.5.0",
     "pyyaml>=6.0.2",
     "tenacity>=8.2.3",
+    "redis[asyncio]>=5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "fakeredis>=2.0",
 ]
 
 [build-system]
