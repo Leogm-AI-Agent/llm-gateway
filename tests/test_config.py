@@ -7,6 +7,7 @@ def test_model_spec_defaults():
     assert spec.max_tokens == 4096
     assert spec.rpm_limit is None
     assert spec.quota_markers is None
+    assert spec.reasoning is False
 
 
 def test_purpose_route_defaults():
@@ -31,6 +32,7 @@ models:
     api_base_env: SOME_API_BASE
     max_tokens: 2048
     rpm_limit: 15
+    reasoning: true
   backup-model:
     model: backup
     api_key_env: BACKUP_API_KEY
@@ -56,6 +58,8 @@ auth_cooldown_seconds: 7200
     assert settings.models["primary-model"].model == "some-model"
     assert settings.models["primary-model"].max_tokens == 2048
     assert settings.models["primary-model"].rpm_limit == 15
+    assert settings.models["primary-model"].reasoning is True
+    assert settings.models["backup-model"].reasoning is False
     assert settings.models["backup-model"].adapter == "openai_compatible"
     assert settings.routing["general"].primary == "primary-model"
     assert settings.routing["general"].fallbacks == ["backup-model"]

@@ -23,7 +23,7 @@
 
 ---
 
-## v0.2.0 — 智能限额管理 🔨 设计已冻结，待开发
+## v0.2.0 — 智能限额管理 ✅ 已发布（2026-06-17）
 
 **目标**：自动识别错误类型，按类型分路处理；Redis 持久化配额状态；主动限速避免触发 429；认证失败告警通知。
 
@@ -74,6 +74,19 @@
 
 ---
 
+## v0.2.1 — 中文供应商支持 + 推理模型空响应修复 ✅ 已发布（2026-07-06）
+
+**动机**：接入智谱 GLM-4.7-Flash 时发现两个问题：中文 provider 的错误信息（如"该模型当前访问量过大"）不在默认关键词表里；GLM-4.7-Flash 是推理模型，`max_tokens` 不够时会把预算全耗在 `reasoning_content` 上，最终 `content` 为空字符串，但 `ErrorClassifier`/`Router` 会把这当成调用成功。
+
+**新增**：
+- `ErrorClassifier` 默认 `quota_markers`/`rate_markers` 增加中文关键词（配额/余额不足/欠费 → QUOTA；访问量过大/频率过高/限流 → RATE_LIMIT）
+- `ModelSpec` 新增 `reasoning: bool = False`，标记会输出思考过程的模型（纯文档性，提示配置者调大 `max_tokens`）
+- `OpenAICompatibleAdapter`：`finish_reason == "length"` 且 `content` 为空时，抛出新的 `EmptyCompletionError`（非 `openai.APIStatusError`，默认按 TRANSIENT 分类走重试/fallback），不再静默返回空字符串
+
+**非破坏性**：`reasoning` 字段有默认值，旧配置无需改动；`EmptyCompletionError` 只在此前会静默失败的场景触发，属于 bug fix。
+
+---
+
 ## v0.3.0 — Token 级配额预测（规划中）
 
 **目标**：主动预测配额耗尽，在撞到 429 之前提前切换，进一步减少对用户请求的影响。
@@ -94,3 +107,21 @@
 - 非 OpenAI-compatible provider 适配（如原生 Anthropic Messages API）
 - 流式输出（streaming）支持
 - 调用链追踪（trace_id 透传）
+
+---
+
+## 范围外决策（明确拒绝的方向）
+
+### ❌ Gemini Interactions API / Managed Agents（2026-06-17 决议）
+
+**不并入 llm-gateway。** 改为在 stock-agent 内独立实现。
+
+**理由**：
+- llm-gateway 的价值前提是**无状态单轮 `messages → text`**，靠此做跨供应商 fallback。
+- Interactions API 的核心价值（服务端会话状态 `previous_interaction_id`、Managed Agent 沙箱、`background=True` 异步长任务）是**有状态、单一供应商**的，与 fallback 假设直接冲突，无法进 Router 候选链。
+- "Gemini 统一调用方式"统一的是 Google 自家表面，**不是跨供应商标准**，引进它等于在网关里塞进第二个不相干的产品表面。
+- 决策：llm-gateway 保持单一职责，不掺杂无关功能。
+
+**归属**：Interactions API 的唯一不可替代价值是 Managed Agent 沙箱（服务端代码执行）。该能力只服务 stock-agent 一个消费者，直接在 stock-agent 用 `google-genai` 原生 SDK 实现，与 llm-gateway 完全解耦。实施方案见 stock-agent 仓库 `docs/INTERACTIONS_API_INTEGRATION_PLAN.md`。
+
+**注意**：现有 llm-gateway 仍可调用 OpenAI（原生）和 Google（经 Gemini 的 OpenAI-compatible endpoint），只是仅限 chat-completions 最大公约数能力，不含 Gemini 原生独有特性——这是有意的边界，不是缺陷。

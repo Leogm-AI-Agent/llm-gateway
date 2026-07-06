@@ -1,6 +1,6 @@
 [project]
 name = "llm-gateway"
-version = "0.2.0"
+version = "0.2.1"
 description = "Provider-agnostic LLM gateway: purpose-based routing, fallback chains, structured output."
 requires-python = ">=3.11"
 dependencies = [

@@ -2,6 +2,8 @@ from typing import Protocol
 
 from openai import AsyncOpenAI
 
+from llm_gateway.exceptions import EmptyCompletionError
+
 
 class ChatAdapter(Protocol):
     """Provider-agnostic chat completion interface.
@@ -39,8 +41,22 @@ class OpenAICompatibleAdapter:
             max_tokens=self._max_tokens,
             stream=False,
         )
-        content = completion.choices[0].message.content or ""
+        choice = completion.choices[0]
+        content = choice.message.content or ""
         completion_tokens = completion.usage.completion_tokens if completion.usage else None
+
+        if not content and choice.finish_reason == "length":
+            # Reasoning models can burn the entire max_tokens budget on
+            # reasoning_content before emitting an answer, returning an
+            # empty "successful" completion. Raise so the Router treats
+            # this as a failure (retry / fallback) instead of silently
+            # returning "" to the caller.
+            raise EmptyCompletionError(
+                f"model={self._model!r} hit max_tokens={self._max_tokens} with no "
+                f"content (finish_reason=length, completion_tokens={completion_tokens}); "
+                "increase max_tokens if this is a reasoning model"
+            )
+
         return content, completion_tokens
 
 

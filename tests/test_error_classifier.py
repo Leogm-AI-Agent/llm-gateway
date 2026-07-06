@@ -141,3 +141,15 @@ def test_retry_after_parsed_from_header():
 def test_unknown_exception_is_transient():
     kind, _ = classify(RuntimeError("something went wrong"))
     assert kind == ErrorKind.TRANSIENT
+
+
+def test_quota_429_with_chinese_marker():
+    exc = make_rate_limit_error("账户余额不足，请充值")
+    kind, _ = classify(exc)
+    assert kind == ErrorKind.QUOTA
+
+
+def test_rate_limit_429_with_chinese_marker():
+    exc = make_rate_limit_error("该模型当前访问量过大，请您稍后再试")
+    kind, _ = classify(exc)
+    assert kind == ErrorKind.RATE_LIMIT

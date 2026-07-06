@@ -21,6 +21,12 @@ class ModelSpec(BaseModel):
     quota_markers: list[str] | None = None  # override default quota-exhaustion keywords
     rate_markers: list[str] | None = None   # override default rate-limit keywords
 
+    # True for models that emit reasoning/thinking tokens before the final
+    # answer (e.g. GLM-4.7-Flash). Informational for config authors — set
+    # max_tokens generously for these, since reasoning shares the same
+    # budget as the final content (see EmptyCompletionError).
+    reasoning: bool = False
+
 
 class PurposeRoute(BaseModel):
     """Routing + fallback chain for one business purpose."""

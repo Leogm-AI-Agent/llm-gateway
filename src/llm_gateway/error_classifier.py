@@ -21,11 +21,23 @@ _DEFAULT_QUOTA_MARKERS: frozenset[str] = frozenset([
     "credit limit",
     "out of tokens",
     "resource_exhausted",
+    # Chinese-language providers (Zhipu / SiliconFlow / Volcengine / DeepSeek)
+    "配额",
+    "余额不足",
+    "欠费",
+    "已用尽",
+    "额度不足",
 ])
 
 _DEFAULT_RATE_MARKERS: frozenset[str] = frozenset([
     "rate limit", "rate_limit", "rpm", "tpm", "requests per minute",
     "too many requests", "ratelimit",
+    # Chinese-language providers
+    "访问量过大",
+    "请求过于频繁",
+    "频率过高",
+    "请求过多",
+    "限流",
 ])
 
 
